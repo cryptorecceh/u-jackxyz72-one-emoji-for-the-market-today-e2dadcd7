@@ -1,0 +1,7 @@
+# Local work files — never committed to the public entry repo.
+SUBMISSION.md
+duel-emoji.cjs
+duel-games.jsonl
+duel-log.json
+*.log
+__pycache__/
