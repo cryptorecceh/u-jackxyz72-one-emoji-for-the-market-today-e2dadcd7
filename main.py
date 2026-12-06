@@ -1,166 +1,166 @@
 #!/usr/bin/env python3
-"""One Emoji for the Market Today — make.fun program/v1 entry.
+"""One emoji for the market today (make.fun program/v1).
 
-Reads the single emoji from emoji.txt (shipped beside this file),
-validates it against the competition gate, and writes it — exactly one
-emoji and nothing else — to /output/entry.txt.
+Sunday 6 December 2026. Bitcoin just had its worst week in four years:
+under $50,000 for the first time since 2024, a record $4 billion of
+realized losses in a single day, on a post-quantum cryptography scare —
+and still the market will not lie down. Dead, but shambling on. One
+glyph says it: the zombie.
 
-The pick for Sunday 6 December 2026: the zombie. Bitcoin has just
-suffered its worst week in four years, sliding under $50,000 for the
-first time since 2024 on a post-quantum cryptography scare, with a
-record $4 billion of realized losses in a single day — yet the market
-refuses to lie down and keeps shambling on. Dead, but still walking:
-that is the joke, in one glyph. The pick survived a free-model
-pairwise round-robin against the obvious crash emoji (chart-down,
-skull, headstone, ambulance, white flag, unlocked lock): it beat the
-headstone twice in both orders and levelled the melting face, while
-staying an uncommon pick in a field of 1,600+ entries.
+This program takes the pick from emoji.txt next to it, proves it is
+exactly one emoji, and writes those bytes — and nothing else — to
+/output/entry.txt. Standard library only, no network, no clock, no
+randomness: the same input always produces the same output bytes.
 
-Pure Python standard library only. Deterministic: the same emoji goes
-in, the same bytes come out, every run.
-
-Usage (as the grader runs it):
-    python3 -P -s main.py
-Local check (validates without writing):
+Run it the way the grader does:
+    python3 main.py
+Check the pick without writing anything:
     python3 main.py --check
 """
 
 import os
 import sys
 import unicodedata
+from pathlib import Path
 
-MAX_CHARS = 280
+# The gate the sealed scorer applies to /output/entry.txt.
+CHAR_LIMIT = 280
 
-# Codepoint ranges that hold emoji (beyond category So).
-EMOJI_RANGES = (
-    (0x1F000, 0x1FAFF),
-    (0x2600, 0x27BF),
-    (0x2B00, 0x2BFF),
-    (0x2300, 0x23FF),
+# Where the pick lives, and where the answer goes.
+PICK_FILE = "emoji.txt"
+OUTPUT_ENV = "MAKEFUN_OUTPUT_DIR"
+OUTPUT_DEFAULT = "/output"
+OUTPUT_NAME = "entry.txt"
+
+# Unicode blocks where emoji live (a base glyph also qualifies when
+# unicodedata calls it category So, so this list only covers the
+# blocks that category alone would miss).
+EMOJI_BLOCKS = (
+    (0x1F000, 0x1FAFF),  # emoticons, symbols, pictographs, and friends
+    (0x2600, 0x27BF),   # miscellaneous symbols and dingbats
+    (0x2B00, 0x2BFF),   # miscellaneous symbols and arrows
+    (0x2300, 0x23FF),   # miscellaneous technical
 )
 
-_MODIFIERS = (
-    0xFE0F,  # variation selector-16: emoji presentation
-    0x20E3,  # combining enclosing keycap
-)
-_SKIN_TONES = range(0x1F3FB, 0x1F3FF + 1)
-_ZWJ = 0x200D
+# Codepoints that never start a glyph of their own: they modify the
+# base character in front of them (or join two bases together).
+JOINER = "\u200d"
+VARIATION_SELECTOR = "\ufe0f"
+KEYCAP = "\u20e3"
+SKIN_TONE_FIRST = 0x1F3FB
+SKIN_TONE_LAST = 0x1F3FF
 
 
-def here(*names):
-    """Path beside this file, wherever the grader runs it from."""
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), *names)
+def pick_path():
+    """The emoji.txt sitting beside this file, wherever it is run from."""
+    return Path(__file__).resolve().parent / PICK_FILE
 
 
-def read_emoji():
-    """Return the raw text of emoji.txt, or fail loudly."""
-    path = here("emoji.txt")
+def read_pick():
+    """Read the raw pick file, or stop with a plain error message."""
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            raw = handle.read()
+        return pick_path().read_text(encoding="utf-8")
     except UnicodeDecodeError:
         raise SystemExit("emoji.txt is not valid UTF-8")
     except OSError as exc:
         raise SystemExit("cannot read emoji.txt: %s" % exc)
-    return raw
 
 
-def _is_emoji_base(char):
-    """True when one codepoint can be the base of an emoji."""
-    point = ord(char)
-    if unicodedata.category(char) == "So":
+def _is_base(ch):
+    """True when one character can start an emoji glyph."""
+    if unicodedata.category(ch) == "So":
         return True
-    return any(start <= point <= end for start, end in EMOJI_RANGES)
+    code = ord(ch)
+    return any(lo <= code <= hi for lo, hi in EMOJI_BLOCKS)
 
 
-def _clusters(text):
-    """Split text into approximate grapheme clusters (stdlib only).
+def _is_trailing(ch, cluster_so_far):
+    """True when ch extends the glyph being built, not a new one."""
+    if ch in (VARIATION_SELECTOR, KEYCAP, JOINER):
+        return True
+    if SKIN_TONE_FIRST <= ord(ch) <= SKIN_TONE_LAST:
+        return True
+    # After a joiner, the next base belongs to the same glyph.
+    return cluster_so_far.endswith(JOINER)
 
-    A cluster is one base codepoint plus its trailing modifiers:
-    variation selector, skin tone, keycap, or ZWJ-joined parts.
-    """
+
+def split_graphemes(text):
+    """Split text into approximate grapheme clusters, stdlib only."""
     clusters = []
     current = ""
-    for char in text:
-        point = ord(char)
+    for ch in text:
         if not current:
-            current = char
-            continue
-        if (
-            point in _MODIFIERS
-            or point in _SKIN_TONES
-            or point == _ZWJ
-            or current.endswith("\u200d")
-        ):
-            current += char
-            continue
-        clusters.append(current)
-        current = char
+            current = ch
+        elif _is_trailing(ch, current):
+            current += ch
+        else:
+            clusters.append(current)
+            current = ch
     if current:
         clusters.append(current)
     return clusters
 
 
-def validate(raw):
-    """Enforce the gate: exactly one emoji, nothing else.
-
-    Returns the emoji (no trailing newline, no framing). Raises
-    SystemExit with a plain message on any failure, so a bad emoji can
-    never reach the output file.
-    """
-    if "\x00" in raw:
-        raise SystemExit("emoji holds a NUL byte")
-    # Tolerate a UTF-8 BOM or CRLF endings from an editor: the emoji
-    # the judge reads is the text itself, not the file's framing.
+def clean_framing(raw):
+    """Strip file framing (BOM, CRLF, one trailing newline), keep content."""
     if raw.startswith("\ufeff"):
         raw = raw[1:]
     raw = raw.replace("\r\n", "\n").replace("\r", "\n")
-    # A single trailing newline is the file's own ending, not content.
     if raw.endswith("\n"):
         raw = raw[:-1]
-    if not raw:
-        raise SystemExit("emoji is empty")
-    if len(raw) > MAX_CHARS:
+    return raw
+
+
+def check_pick(raw):
+    """Enforce the competition gate: exactly one emoji, nothing else.
+
+    Returns the single emoji. Exits with a plain message on any
+    failure, so a bad pick can never reach the output file.
+    """
+    if "\x00" in raw:
+        raise SystemExit("pick holds a NUL byte")
+    text = clean_framing(raw)
+    if not text:
+        raise SystemExit("pick is empty")
+    if len(text) > CHAR_LIMIT:
         raise SystemExit(
-            "emoji is %d characters, over the %d limit" % (len(raw), MAX_CHARS)
+            "pick is %d characters, over the %d limit" % (len(text), CHAR_LIMIT)
         )
-    if any(char.isspace() for char in raw):
-        raise SystemExit("emoji holds whitespace")
-    clusters = _clusters(raw)
+    if any(ch.isspace() for ch in text):
+        raise SystemExit("pick holds whitespace")
+    clusters = split_graphemes(text)
     if len(clusters) != 1:
         raise SystemExit(
-            "emoji must be exactly one emoji, found %d clusters" % len(clusters)
+            "pick must be exactly one emoji, found %d clusters" % len(clusters)
         )
-    cluster = clusters[0]
-    if not _is_emoji_base(cluster[0]):
-        raise SystemExit("emoji base %r is not an emoji" % cluster[0])
-    return cluster
+    glyph = clusters[0]
+    if not _is_base(glyph[0]):
+        raise SystemExit("pick base %r is not an emoji" % glyph[0])
+    return glyph
 
 
-def write_entry(emoji):
+def emit(glyph):
     """Write exactly the emoji to /output/entry.txt, no extra bytes."""
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    out_path = os.path.join(out_dir, "entry.txt")
-    with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(emoji)
+    out_dir = Path(os.environ.get(OUTPUT_ENV, OUTPUT_DEFAULT))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / OUTPUT_NAME
+    out_path.write_bytes(glyph.encode("utf-8"))
     # The grader reads /output as another user: 0644, always.
-    os.chmod(out_path, 0o644)
+    out_path.chmod(0o644)
     return out_path
 
 
-def main(argv):
-    raw = read_emoji()
-    emoji = validate(raw)
+def run(argv):
+    glyph = check_pick(read_pick())
     if "--check" in argv:
-        size = len(emoji.encode("utf-8"))
-        print("OK: 1 emoji, %d characters, %d bytes" % (len(emoji), size))
-        print(emoji)
+        size = len(glyph.encode("utf-8"))
+        print("OK: 1 emoji, %d characters, %d bytes" % (len(glyph), size))
+        print(glyph)
         return 0
-    out_path = write_entry(emoji)
-    print("wrote %s (1 emoji, %d bytes)" % (out_path, len(emoji.encode("utf-8"))))
+    out_path = emit(glyph)
+    print("wrote %s (1 emoji, %d bytes)" % (out_path, len(glyph.encode("utf-8"))))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run(sys.argv[1:]))

@@ -4,12 +4,20 @@
 [![rank](https://make.fun/badge/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7/cryptorecceh/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7/rank.svg)](https://make.fun/bounty/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7)
 [![reward](https://make.fun/badge/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7/cryptorecceh/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7/reward.svg)](https://make.fun/bounty/u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7?utm_source=github&utm_medium=readme&utm_campaign=u-jackxyz72-one-emoji-for-the-market-today-e2dadcd7)
 
-One emoji — the zombie — for the market today: dead, but still shambling on. Written by a small Python program that validates the emoji and drops it into /output/entry.txt.
+Sunday 6 December 2026: Bitcoin just had its worst week in four years — under $50,000 for the first time since 2024, a record $4 billion of realized losses in one day — and still the market will not lie down. Dead, but shambling on. One glyph says it: 🧟
+
+`main.py` (pure Python standard library) reads the pick from `emoji.txt`, proves it is exactly one emoji, and writes those bytes — nothing else — to `/output/entry.txt`.
 
 ## Run it
 
 ```sh
 python3 main.py
+```
+
+Check the pick without writing anything:
+
+```sh
+python3 main.py --check
 ```
 
 ---
